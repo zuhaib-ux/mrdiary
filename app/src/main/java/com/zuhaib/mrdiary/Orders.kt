@@ -214,6 +214,8 @@ class OrderEditActivity : BaseActivity() {
         val opts = listOf(
             "🖼  Image (table) — WhatsApp ke liye best",
             "📄  PDF",
+            "🖨  Booking slip — A4 print",
+            "📑  Booking slip PDF bhejo",
             "💬  Text message",
             "✏  Apna naam / company: " + sender.ifBlank { "set nahi" }
         )
@@ -222,8 +224,9 @@ class OrderEditActivity : BaseActivity() {
                 when (i) {
                     0 -> Invoice.shareFile(this, invoice().image(this), "image/png", "Order — $storeName")
                     1 -> Invoice.shareFile(this, invoice().pdf(this), "application/pdf", "Order — $storeName")
-                    2 -> shareText(invoice().text())
-                    3 -> {
+                    2, 3 -> slipFlow(i == 2)
+                    4 -> shareText(invoice().text())
+                    5 -> {
                         val box = input("Maslan: Zuhaib Ali — GeniX Pharma", sender, T.NAME)
                         formDialog("Order par aap ka naam", form("Image / PDF / text ke upar likha aayega" to box)) {
                             prefs.edit().putString("sender", box.str()).apply(); shareMenu(); true
@@ -231,6 +234,27 @@ class OrderEditActivity : BaseActivity() {
                     }
                 }
             } catch (e: Exception) { toast("Ban nahi saka: ${e.message}") }
+        }
+    }
+
+    /** Booking slip: pehle order save, phir WHT ka poochho, phir print ya share */
+    private fun slipFlow(printIt: Boolean) {
+        if ((dirty || orderId == 0L) && !save()) return
+        val prefs = getSharedPreferences("prefs", MODE_PRIVATE)
+        val whtOn = prefs.getBoolean("slip_wht", true)
+        pick("WHT 2.5% (236H) ki line?", listOf(
+            (if (whtOn) "✓ " else "") + "Haan, andaza jod do",
+            (if (!whtOn) "✓ " else "") + "Nahi, sirf net total"
+        )) { c ->
+            val wht = c == 0
+            prefs.edit().putBoolean("slip_wht", wht).apply()
+            try {
+                val st = db.store(storeId)
+                val f = BookingSlip(orderId, storeName, st?.area ?: "", st?.owner ?: "", st?.phone ?: "", date,
+                    items, note.trim(), prefs.getString("sender", "") ?: "", wht).pdf(this)
+                if (printIt) BookingSlip.print(this, f, "Booking Slip $orderId")
+                else Invoice.shareFile(this, f, "application/pdf", "Booking slip — $storeName")
+            } catch (e: Exception) { toast("Slip ban nahi saki: ${e.message}") }
         }
     }
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.zuhaib.mrdiary"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "3.6"
+        versionCode = 13
+        versionName = "3.7"
     }
 
     // Har build ek hi key se sign ho, taake naya version purane par install ho aur data na mite
