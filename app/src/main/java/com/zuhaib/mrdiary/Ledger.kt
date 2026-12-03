@@ -175,7 +175,9 @@ class InvoiceListActivity : BaseActivity() {
         body.add(text("Store", 13f, color = C.SUB), 10)
         body.add(storeBtn, 4)
         body.add(text("Date", 13f, color = C.SUB), 10)
-        body.add(dateBtn(date) { date = it }, 4)
+        body.add(dateBtn(date) { date = it; if (ex == null) { city = routeCity(it); paintCity() } }, 4)
+        body.add(text("Shehar (allowance)", 13f, color = C.SUB), 12)
+        body.add(chipRow(*cityViews.toTypedArray()), 4)
         body.add(text("Invoice number", 13f, color = C.SUB), 10)
         body.add(invNo)
         body.add(text("Total raqam", 13f, color = C.SUB), 10)
@@ -238,7 +240,7 @@ class ExpenseActivity : BaseActivity() {
         section("🗓 Entries")
         if (list.isEmpty()) content.add(empty("Is muddat mein koi kharcha nahi likha."))
         list.groupBy { Range.dayStart(it.date) }.forEach { (day, l) ->
-            content.add(text(Fmt.day(day) + "  —  " + Fmt.rs(l.sumOf { it.amount }), 13.5f, true, C.SUB).apply {
+            content.add(text(Fmt.day(day) + "  •  " + dayCity(l, day) + "  —  " + Fmt.rs(l.sumOf { it.amount }), 13.5f, true, C.SUB).apply {
                 setPadding(dp(4), dp(10), 0, dp(2))
             })
             l.forEach { e ->
@@ -255,6 +257,7 @@ class ExpenseActivity : BaseActivity() {
     private fun form(ex: Expense?) {
         var date = ex?.date ?: System.currentTimeMillis()
         var type = ex?.type ?: TYPES[0]
+        var city = ex?.city?.ifBlank { null } ?: routeCity(date)
         val amount = input("Rs", ex?.let { if (it.amount > 0) Fmt.plain(it.amount) else "" } ?: "", T.DEC)
         val lastKm = db.lastKm()
         val kmS = input("Meter subah", ex?.let { if (it.kmStart > 0) Fmt.plain(it.kmStart) else "" }
@@ -277,6 +280,15 @@ class ExpenseActivity : BaseActivity() {
         TYPES.forEach { t -> typeViews.add(chip(t, false) { type = t; paint() }) }
         paint()
 
+        val cityViews = ArrayList<TextView>()
+        fun paintCity() = cityViews.forEachIndexed { i, v ->
+            val sel = CITIES[i].first == city
+            v.setTextColor(if (sel) Color.WHITE else C.TEXT)
+            v.background = rounded(if (sel) C.PRIMARY else Color.WHITE, 18f, if (sel) 0 else C.BORDER)
+        }
+        CITIES.forEach { (c, _) -> cityViews.add(chip("$c ${Fmt.plain(cityAllow(c))}", false) { city = c; paintCity() }) }
+        paintCity()
+
         val body = vbox()
         body.add(text("Date", 13f, color = C.SUB), 4)
         body.add(dateBtn(date) { date = it }, 4)
@@ -295,28 +307,60 @@ class ExpenseActivity : BaseActivity() {
             val a = kmS.str().toDoubleOrNull() ?: 0.0
             val b = kmE.str().toDoubleOrNull() ?: 0.0
             if (amt <= 0 && b <= 0) { amount.error = "Raqam ya km likho"; return@formDialog false }
-            db.saveExpense(Expense(ex?.id ?: 0, date, type, amt, a, b, note.str()))
+            db.saveExpense(Expense(ex?.id ?: 0, date, type, amt, a, b, note.str(), city))
             refresh(); true
         }
     }
 
-    // ---------- fuel: company allowance ke muqable mein asal kharcha ----------
-    private fun allowance(): Double =
-        getSharedPreferences("prefs", MODE_PRIVATE).getFloat("fuel_allow", 380f).toDouble()
+    // ---------- shehar ka allowance ----------
+    private val CITIES = listOf("Sukkur" to 380f, "Khairpur" to 900f, "Shikarpur" to 980f, "Gambat" to 1200f)
 
-    private class FuelSum(val spent: Double, val days: Int, val km: Double, val allow: Double) {
-        val given: Double get() = allow * days
+    private fun cityAllow(city: String): Double {
+        val def = CITIES.firstOrNull { it.first.equals(city, true) }?.second ?: CITIES[0].second
+        return getSharedPreferences("prefs", MODE_PRIVATE).getFloat("allow_" + city.lowercase(), def).toDouble()
+    }
+
+    /** Route se andaza: Itwar Shikarpur, Mangal Gambat, Budh Khairpur, baqi Sukkur */
+    private fun routeCity(t: Long): String = when (java.util.Calendar.getInstance().apply { timeInMillis = t }.get(java.util.Calendar.DAY_OF_WEEK)) {
+        java.util.Calendar.SUNDAY -> "Shikarpur"
+        java.util.Calendar.TUESDAY -> "Gambat"
+        java.util.Calendar.WEDNESDAY -> "Khairpur"
+        else -> "Sukkur"
+    }
+
+    /** Us din ka shehar: entry mein likha ho to woh, warna route wala */
+    private fun dayCity(l: List<Expense>, day: Long): String =
+        l.firstOrNull { it.city.isNotBlank() }?.city ?: routeCity(day)
+
+    private fun editAllowances() {
+        val prefs = getSharedPreferences("prefs", MODE_PRIVATE)
+        val boxes = CITIES.map { (c, _) -> c to input("Rs", Fmt.plain(cityAllow(c)), T.DEC) }
+        formDialog("Shehar ka allowance (roz)", form(*boxes.map { (c, b) -> c to b }.toTypedArray())) {
+            val e = prefs.edit()
+            boxes.forEach { (c, b) -> b.str().toFloatOrNull()?.let { e.putFloat("allow_" + c.lowercase(), it) } }
+            e.apply(); refresh(); true
+        }
+    }
+
+    // ---------- fuel: company allowance ke muqable mein asal kharcha ----------
+    private class FuelSum(val spent: Double, val days: Int, val km: Double, val given: Double,
+                          val byCity: List<Triple<String, Int, Double>>) {
         val gap: Double get() = spent - given
         val perDay: Double get() = if (days > 0) spent / days else 0.0
         val perKm: Double get() = if (km > 0) spent / km else 0.0
     }
 
     /** Din = jis din koi bhi entry likhi (fuel ya km). Petrol har din nahi dalta, is liye km har kaam ke din likho. */
-    private fun fuelSum(list: List<Expense>) = FuelSum(
-        list.filter { it.type.contains("Fuel") }.sumOf { it.amount },
-        list.filter { it.type.contains("Fuel") || it.km > 0 }.map { Range.dayStart(it.date) }.distinct().size,
-        list.sumOf { it.km }, allowance()
-    )
+    private fun fuelSum(list: List<Expense>): FuelSum {
+        val work = list.filter { it.type.contains("Fuel") || it.km > 0 }.groupBy { Range.dayStart(it.date) }
+        val cityOfDay = work.map { (day, l) -> dayCity(l, day) }
+        val byCity = cityOfDay.groupBy { it }.map { (c, ds) -> Triple(c, ds.size, cityAllow(c)) }
+            .sortedBy { t -> CITIES.indexOfFirst { it.first == t.first } }
+        return FuelSum(
+            list.filter { it.type.contains("Fuel") }.sumOf { it.amount },
+            work.size, list.sumOf { it.km }, byCity.sumOf { it.second * it.third }, byCity
+        )
+    }
 
     private fun fuelCard(list: List<Expense>): LinearLayout {
         val f = fuelSum(list)
@@ -333,19 +377,15 @@ class ExpenseActivity : BaseActivity() {
             }
             line("Petrol par kharcha (${f.days} din)", Fmt.rs(f.spent))
             line("Roz ka ausat", Fmt.rs(Math.round(f.perDay).toDouble()))
-            line("Company deti hai (${Fmt.plain(f.allow)} × ${f.days})", Fmt.rs(f.given))
+            f.byCity.forEach { (city, n, rate) -> line("  $city: ${Fmt.plain(rate)} × $n din", Fmt.rs(rate * n)) }
+            line("Company deti hai (kul)", Fmt.rs(f.given), bold = true)
             if (f.gap > 0) line("Apni jeb se gaya", Fmt.rs(Math.round(f.gap).toDouble()), C.RED, true)
             else line("Allowance mein bacha", Fmt.rs(Math.round(-f.gap).toDouble()), C.PRIMARY, true)
             if (f.km > 0) line("Kul safar", "${Fmt.plain(f.km)} km • ${Fmt.rs(Math.round(f.perKm * 100) / 100.0)} / km")
             c.add(btn("📤 Yeh hisaab manager ko bhejo", 1, 13.5f) { shareText(fuelText(f, PERIODS[period])) }, 10)
         }
-        c.add(btn("✏ Company allowance: Rs ${Fmt.plain(f.allow)} / din", 3, 13f) {
-            val box = input("Rs", Fmt.plain(f.allow), T.DEC)
-            formDialog("Fuel allowance", form("Company roz ka kitna deti hai?" to box)) {
-                val v = box.str().toFloatOrNull() ?: return@formDialog false
-                getSharedPreferences("prefs", MODE_PRIVATE).edit().putFloat("fuel_allow", v).apply()
-                refresh(); true
-            }
+        c.add(btn("✏ Allowance: " + CITIES.joinToString(" • ") { "${it.first} ${Fmt.plain(cityAllow(it.first))}" }, 3, 12.5f) {
+            editAllowances()
         }, 8)
         return c
     }
@@ -358,7 +398,8 @@ class ExpenseActivity : BaseActivity() {
         if (f.km > 0) sb.append("\nKul safar: ${Fmt.plain(f.km)} km")
         sb.append("\nPetrol par kharcha: ${Fmt.rs(f.spent)}")
         sb.append("\nRoz ka ausat: ${Fmt.rs(Math.round(f.perDay).toDouble())}")
-        sb.append("\nAllowance (${Fmt.plain(f.allow)} × ${f.days}): ${Fmt.rs(f.given)}")
+        f.byCity.forEach { (city, n, rate) -> sb.append("\nAllowance $city (${Fmt.plain(rate)} × $n): ${Fmt.rs(rate * n)}") }
+        sb.append("\nAllowance kul: ${Fmt.rs(f.given)}")
         if (f.gap > 0) sb.append("\n*Farq (apni jeb se): ${Fmt.rs(Math.round(f.gap).toDouble())}*")
         return sb.toString()
     }
@@ -369,7 +410,8 @@ class ExpenseActivity : BaseActivity() {
         if (sender.isNotBlank()) sb.append("\n👤 $sender")
         sb.append("\n\n")
         list.sortedBy { it.date }.groupBy { Range.dayStart(it.date) }.forEach { (day, l) ->
-            sb.append("*${Fmt.date(day)}*\n")
+            val ct = dayCity(l, day)
+            sb.append("*${Fmt.date(day)} — $ct* (allowance ${Fmt.rs(cityAllow(ct))})\n")
             l.forEach { e ->
                 sb.append("• ${e.type.substringAfter(" ")}: ${Fmt.rs(e.amount)}")
                 if (e.km > 0) sb.append(" (${Fmt.plain(e.km)} km)")

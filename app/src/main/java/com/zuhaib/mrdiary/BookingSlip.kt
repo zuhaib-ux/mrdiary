@@ -34,7 +34,7 @@ class BookingSlip(
     private val items: List<OrderItem>,
     private val note: String,
     private val sender: String,
-    private val withWht: Boolean
+    private val whtRate: Double      // 0 = WHT ki line nahi, warna 0.5 ya 2.5 (%)
 ) {
     // A4 points
     private val PW = 595f
@@ -47,7 +47,7 @@ class BookingSlip(
     private val gross = items.sumOf { it.gross }
     private val disc = items.sumOf { it.discAmt }
     private val net = gross - disc
-    private val wht = if (withWht) Math.round(net * 0.025 * 100) / 100.0 else 0.0
+    private val wht = if (whtRate > 0) Math.round(net * whtRate / 100.0 * 100) / 100.0 else 0.0
     private val total = net + wht
 
     // Column boundaries (x positions of vertical lines)
@@ -156,9 +156,9 @@ class BookingSlip(
         y += sh
 
         val vr = p(9.5f, align = Paint.Align.RIGHT)
-        if (withWht) {
+        if (whtRate > 0) {
             y += 16f
-            c.drawText("Withholding / Advance Tax u/s 236H @ 2.50% on ${Fmt.n(net)} (andaza)", cols[8] - 8f, y, vr)
+            c.drawText("Withholding / Advance Tax u/s 236H @ ${"%.2f".format(java.util.Locale.US, whtRate)}% on ${Fmt.n(net)} (andaza)", cols[8] - 8f, y, vr)
             c.drawText(Fmt.n(wht), R - 4f, y, vr)
         }
         y += 20f

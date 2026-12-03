@@ -241,13 +241,15 @@ class OrderEditActivity : BaseActivity() {
     private fun slipFlow(printIt: Boolean) {
         if ((dirty || orderId == 0L) && !save()) return
         val prefs = getSharedPreferences("prefs", MODE_PRIVATE)
-        val whtOn = prefs.getBoolean("slip_wht", true)
-        pick("WHT 2.5% (236H) ki line?", listOf(
-            (if (whtOn) "✓ " else "") + "Haan, andaza jod do",
-            (if (!whtOn) "✓ " else "") + "Nahi, sirf net total"
+        val rates = listOf(0.5f, 2.5f, 0f)
+        val cur = prefs.getFloat("slip_wht_rate", 2.5f)
+        pick("WHT (236H) kitna lagana hai?", listOf(
+            (if (cur == 0.5f) "✓ " else "") + "0.5% — filer (ATL mein)",
+            (if (cur == 2.5f) "✓ " else "") + "2.5% — non-filer",
+            (if (cur == 0f) "✓ " else "") + "WHT nahi, sirf net total"
         )) { c ->
-            val wht = c == 0
-            prefs.edit().putBoolean("slip_wht", wht).apply()
+            val wht = rates[c].toDouble()
+            prefs.edit().putFloat("slip_wht_rate", rates[c]).apply()
             try {
                 val st = db.store(storeId)
                 val f = BookingSlip(orderId, storeName, st?.area ?: "", st?.owner ?: "", st?.phone ?: "", date,

@@ -129,7 +129,7 @@ data class SupplierInvoice(
 
 data class Expense(
     val id: Long, val date: Long, val type: String, val amount: Double,
-    val kmStart: Double, val kmEnd: Double, val note: String
+    val kmStart: Double, val kmEnd: Double, val note: String, val city: String = ""
 ) { val km: Double get() = if (kmEnd > kmStart && kmStart > 0) kmEnd - kmStart else 0.0 }
 
 data class Visit(
@@ -151,7 +151,7 @@ data class OrderItem(var productId: Long, var name: String, var qty: Int, var pr
 /** Report ke liye: naam, ginti, raqam */
 data class Agg(val name: String, val count: Double, val amount: Double)
 
-class Db private constructor(private val app: Context) : SQLiteOpenHelper(app, "mrdiary_v3.db", null, 7) {
+class Db private constructor(private val app: Context) : SQLiteOpenHelper(app, "mrdiary_v3.db", null, 8) {
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -174,6 +174,7 @@ class Db private constructor(private val app: Context) : SQLiteOpenHelper(app, "
         v5(d)
         v6(d)
         v7(d)
+        v8(d)
         Seed.run(app, d)
         Seed.doctors(app, d)
     }
@@ -188,7 +189,11 @@ class Db private constructor(private val app: Context) : SQLiteOpenHelper(app, "
         if (old < 5) v5(d)
         if (old < 6) v6(d)
         if (old < 7) v7(d)
+        if (old < 8) v8(d)
     }
+
+    /** v8: TA/DA entry ka shehar (har shehar ka alag allowance) */
+    private fun v8(d: SQLiteDatabase) = d.execSQL("ALTER TABLE expenses ADD COLUMN city TEXT DEFAULT ''")
 
     /** v7: har doctor ka apna literature deck (apni tarteeb mein) */
     private fun v7(d: SQLiteDatabase) {
@@ -631,7 +636,7 @@ class Db private constructor(private val app: Context) : SQLiteOpenHelper(app, "
     }
 
     // ---------- TA/DA ----------
-    private fun Cursor.toExp() = Expense(l("id"), l("date"), s("type"), d("amount"), d("km_start"), d("km_end"), s("note"))
+    private fun Cursor.toExp() = Expense(l("id"), l("date"), s("type"), d("amount"), d("km_start"), d("km_end"), s("note"), s("city"))
 
     fun expenses(from: Long, to: Long): List<Expense> =
         q("SELECT * FROM expenses WHERE date BETWEEN ? AND ? ORDER BY date DESC, id DESC", from, to) { it.toExp() }
@@ -640,7 +645,7 @@ class Db private constructor(private val app: Context) : SQLiteOpenHelper(app, "
 
     fun saveExpense(e: Expense): Long = upsert("expenses", e.id, cv(
         "date" to e.date, "type" to e.type, "amount" to e.amount,
-        "km_start" to e.kmStart, "km_end" to e.kmEnd, "note" to e.note
+        "km_start" to e.kmStart, "km_end" to e.kmEnd, "note" to e.note, "city" to e.city
     ))
 
     fun deleteExpense(id: Long) = del("expenses", "id=?", id)
