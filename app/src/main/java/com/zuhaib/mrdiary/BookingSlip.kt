@@ -76,9 +76,7 @@ class BookingSlip(
         // ---- top line ----
         c.drawText("Slip# ${slipNo}   Banaya: ${Fmt.dateTime(System.currentTimeMillis())}   Page# $pageNo/$pageCount",
             R, 30f, p(7.5f, align = Paint.Align.RIGHT, color = 0xFF555555.toInt()))
-        c.drawText("ORDER BOOKING SLIP", PW / 2f, 56f, p(18f, true, Paint.Align.CENTER))
-        c.drawText("(Sales invoice nahi — asli invoice distributor jaari karega)", PW / 2f, 69f,
-            p(8f, align = Paint.Align.CENTER, color = 0xFF555555.toInt()))
+        c.drawText("ORDER BOOKING SLIP", PW / 2f, 62f, p(18f, true, Paint.Align.CENTER))
 
         // ---- party box ----
         val bt = 78f; val bb = 168f
@@ -139,7 +137,7 @@ class BookingSlip(
 
         if (!last) {
             c.drawText("…agla page", R, y + 16f, p(8.5f, align = Paint.Align.RIGHT))
-            footer(c); return
+            return
         }
 
         // ---- totals strip ----
@@ -177,12 +175,6 @@ class BookingSlip(
         val sp = p(9.5f, true, Paint.Align.CENTER)
         c.drawLine(R - 230f, y, R - 130f, y, line); c.drawText("Cust. Sign", R - 180f, y + 14f, sp)
         c.drawLine(R - 100f, y, R, y, line); c.drawText("Booked by", R - 50f, y + 14f, sp)
-        footer(c)
-    }
-
-    private fun footer(c: Canvas) {
-        c.drawText("Yeh sirf order booking slip hai. Maal, batch aur qeemat distributor ke invoice ke mutabiq hogi.",
-            PW / 2f, PH - 24f, p(7.5f, align = Paint.Align.CENTER, color = 0xFF555555.toInt()))
     }
 
     fun pdf(ctx: Context): File {
